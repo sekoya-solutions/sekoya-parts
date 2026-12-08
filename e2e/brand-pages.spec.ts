@@ -137,7 +137,11 @@ test.describe("brand listings", () => {
       0,
     );
     await expect(
-      main.locator("ul.product-list > li > span").first(),
+      main
+        .locator(
+          "ul.product-list > li > .card-price > span:not([data-fit-mark])",
+        )
+        .first(),
     ).toHaveText(/^[\d\s  ]+,\d{2}\s€$/u);
     await expect(main.locator('a[rel="next"]')).toHaveAttribute(
       "href",

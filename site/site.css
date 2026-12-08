@@ -231,6 +231,63 @@
     font-weight: 700;
     color: var(--color-navy);
   }
+  /* The price's line (issue #215): the price, and during a sale the former
+     price and the discount, each on its row as before, then the check mark's
+     slot at the right of the first row, of a fixed width the prices never
+     reach, so the mark appears without moving anything. */
+  .card-price {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding-inline-end: 2rem;
+  }
+  /* The fit mark (issue #215) inline, after a cart line's or a search
+     result's name; on a card, beside the price. */
+  .fit-mark-inline {
+    display: inline-block;
+    width: 1.25rem;
+    height: 1.25rem;
+    margin-inline-start: 0.5rem;
+    vertical-align: -0.2rem;
+    color: var(--color-action);
+  }
+  .fit-mark-inline svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  /* As specific as the card's own span rule, which it must override. */
+  .product-list .fit-mark {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    width: 1.5rem;
+    height: 1.5rem;
+    color: var(--color-action);
+  }
+  .product-list .fit-mark svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  /* The product page's answer for saved appliances (issue #215): room for
+     five one-line answers, reserved only on a page the signed-in marker
+     marked before its first paint, so a visitor who is not signed in sees
+     no gap and nothing moves when the answer arrives. */
+  .saved-fit {
+    margin-top: 0.75rem;
+  }
+  :root[data-signed-in] .saved-fit {
+    min-height: 5lh;
+  }
+  .saved-fit li,
+  .saved-fit p {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
 
   /* The brand index (issue #147): each brand's name, then its number of
      products, in as many 12rem columns as fit. */
@@ -1241,6 +1298,41 @@
     color: var(--color-action);
     font-weight: 600;
     text-decoration: underline;
+  }
+  /* The saved appliances (issue #215): cards like the addresses', each with
+     its rename field and remove button; the add form is the part finder,
+     its fields stacked as the account forms are. */
+  .appliance-rename {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 0.5rem 1rem;
+  }
+  .appliance-rename input {
+    min-height: 2.75rem;
+    padding-inline: 0.5rem;
+    border: 1px solid var(--color-slate);
+    border-radius: var(--radius-md);
+  }
+  .home-finder[data-finder="save"] {
+    max-width: 24rem;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .home-finder[data-finder="save"] > button {
+    justify-self: start;
+  }
+  /* The model page's "Add to my appliances" (issue #215): the button, then
+     its answer's line, two lines tall from the start, so nothing below moves
+     when the answer arrives. */
+  .add-appliance {
+    display: grid;
+    justify-items: start;
+    gap: 0.5rem;
+    margin-top: 1rem;
+  }
+  .add-appliance-status {
+    min-height: 2lh;
   }
 
   /* The account's orders (issue #188): a table as narrow as a phone, each

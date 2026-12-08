@@ -113,9 +113,9 @@ test.describe("category pages", () => {
     expect(hrefs).toHaveLength(PRODUCTS_PER_CATEGORY_PAGE);
     for (const href of hrefs)
       expect(href.startsWith(`${first.href}/`), href).toBe(true);
-    await expect(main.locator("ul > li > span").first()).toHaveText(
-      /^[\d\s  ]+,\d{2}\s€$/u,
-    );
+    await expect(
+      main.locator("ul > li > .card-price > span:not([data-fit-mark])").first(),
+    ).toHaveText(/^[\d\s  ]+,\d{2}\s€$/u);
     await expect(main.locator('a[rel="next"]')).toHaveAttribute(
       "href",
       `${first.href}/2`,

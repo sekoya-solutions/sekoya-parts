@@ -161,6 +161,7 @@
         "paragraphs": [
           "Als u een demo-account aanmaakt, bewaart de site in haar database, gehost in Europa, de gebruikersnaam, een hash van het wachtwoord (nooit het wachtwoord zelf), de datum van de laatste keer inloggen, de open sessies (een kenmerk en een vervaltijd) en de adressen die u erin opslaat, maximaal vijf (een naam, een postadres en een land). Er wordt geen e-mailadres gevraagd. Een dagelijkse taak verwijdert elk account waarvan de laatste keer inloggen meer dan 30 dagen geleden is, samen met de adressen en de bestellingen ervan.",
           "Op de pagina ‘Mijn account’ vindt u uw bestellingen en kunt u elk adres bewerken of verwijderen, en met ‘Mijn account verwijderen’ verwijdert u het account, de adressen, de bestellingen en de sessies meteen en definitief.",
+          "U kunt er ook uw apparaten opslaan, hoogstens vijf: elk is een model uit de catalogus, met een optionele naam die u het geeft. Zolang u bent aangemeld, vragen de pagina’s van de site de server of de getoonde onderdelen bij uw apparaten passen; het antwoord wordt nooit bewaard. Uw apparaten worden met het account verwijderd, en u kunt elk ervan op uw accountpagina verwijderen.",
           "Zolang u bent ingelogd, plaatst de site twee cookies voor 2 uur: payload-token, alleen leesbaar voor de server, dat uw sessie draagt, en account_v1, dat alleen aangeeft dat er een sessie open is, zodat de kopregel dat kan tonen. Ze zijn strikt noodzakelijk voor het account. Uitloggen verwijdert ze allebei; uw winkelwagen blijft bewaard."
         ]
       },

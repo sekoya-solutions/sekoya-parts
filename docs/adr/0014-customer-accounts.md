@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-15
 - Deciders: Owner
+- Amended: 2026-12-08, [#215](https://github.com/sekoya-solutions/sekoya-parts/issues/215): accounts also store saved appliances.
 
 ## Context
 
@@ -53,7 +54,8 @@ Chosen:
 - **Payload's authentication in a `customers` collection** (option 1), never allowed into the admin. First, explicit access rules on `products`, `categories`, `brands` and `users` and on both endpoints, for editors only, with tests proving a signed-in customer can change nothing there.
 - **Sign-in with a username** (option a), no email address stored.
 - **Payload's defaults** for the lockout (5 attempts, 10 minutes) and sessions (2 hours, revocable), and passwords of at least 12 characters.
-- **Stored:** the username, the password hash, saved addresses and orders. "Delete my account" removes them all at once, and the daily cron deletes an account and its orders 30 days after its last sign-in, and a guest's order 30 days after it was placed.
+- **Stored:** the username, the password hash, saved addresses, saved appliances and orders. "Delete my account" removes them all at once, and the daily cron deletes an account and its orders 30 days after its last sign-in, and a guest's order 30 days after it was placed.
+- **Saved appliances** ([#215](https://github.com/sekoya-solutions/sekoya-parts/issues/215)): at most 5 per account, each an existing appliance model with an optional name, in a table of their own linked to the customer with `ON DELETE CASCADE`. They are added from the account page or from a model's page, through `/api/account`.
 - **A cap of 10,000 demo accounts,** past which sign-up closes with a message, so the stored data stays within Neon's free plan.
 - **No password reset:** the sign-in page says so, and a forgotten password means a new demo account.
 

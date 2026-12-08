@@ -12,9 +12,18 @@
 // the password and deleting the account ask for the current password,
 // checked by Payload's sign-in, so its lockout counts the failures.
 //
+// Saved appliances (issue #215): intent appliance-add (model, and an optional
+// label), from the account page or a model page's "Add to my appliances"
+// button; appliance-rename (id, label); appliance-remove (id). A visitor who
+// is not signed in and adds a model is sent to the sign-in page with the
+// model in its address; the sign-in and sign-up forms carry it on in their
+// model field, and the model is saved once the session exists.
+//
 // Every answer is a 303 to an account page in the form's language, with a
 // notice when the form was refused, so the browser shows that page whether
-// or not it runs JavaScript. A route rather than a Server Action, as for the
+// or not it runs JavaScript. A model page's button, once its script runs,
+// asks for JSON instead (Accept: application/json): the same notice and
+// address, which it shows under the button or follows. A route rather than a Server Action, as for the
 // cart (ADR 0013): an action that sets a cookie re-renders the page it was
 // sent from.
 //
@@ -38,10 +47,16 @@ import {
   type AddressWrite,
   writeAddress,
 } from "../../../../cms/accounts/saved-addresses.ts";
+import {
+  type ApplianceOutcome,
+  type ApplianceWrite,
+  writeAppliance,
+} from "../../../../cms/accounts/saved-appliances.ts";
 import { CUSTOMER_COLLECTION } from "../../../../cms/collections/customers.ts";
 import {
   ACCOUNT_NOTICE_PARAM,
   ACCOUNT_SESSION_SECONDS,
+  type AccountAnswer,
   type AccountNotice,
   MAX_ACCOUNTS,
   normalizeUsername,
@@ -62,6 +77,12 @@ import {
 } from "../../../../site/addresses.ts";
 import { sameOrigin } from "../../../../site/same-origin.ts";
 import { parseAddress } from "../../../../site/saved-addresses.ts";
+import {
+  APPLIANCE_LABEL_FIELD,
+  APPLIANCE_MODEL_FIELD,
+  parseApplianceLabel,
+  parseModelId,
+} from "../../../../site/saved-appliances.ts";
 
 const NO_STORE = {
   "Cache-Control": "private, no-store",
@@ -73,7 +94,41 @@ type Outcome = {
   notice?: AccountNotice;
   /** A session token to set, or null to clear the session cookies. */
   token?: string | null;
+  /** The appliance model the notice is about, or to save once signed in. */
+  model?: number;
 };
+
+/** The pool Payload's adapter holds, for the writes under an account's lock. */
+const poolOf = (payload: Payload) =>
+  (payload.db as unknown as PostgresAdapter).pool;
+
+const APPLIANCE_NOTICES: Record<ApplianceOutcome, AccountNotice> = {
+  added: "appliance-added",
+  renamed: "appliance-renamed",
+  removed: "appliance-removed",
+  already: "appliance-already",
+  full: "appliance-full",
+  "unknown-model": "appliance-invalid",
+  missing: "appliance-missing",
+  "no-account": "session",
+};
+
+/** Saves an appliance, and the account page tells how it went. */
+async function addAppliance(
+  payload: Payload,
+  customerId: number,
+  modelId: number,
+  label: string,
+): Promise<Outcome> {
+  const outcome = await writeAppliance(poolOf(payload), customerId, {
+    kind: "add",
+    modelId,
+    label,
+  });
+  return outcome === "no-account"
+    ? { page: "account", notice: "session", token: null }
+    : { page: "account", notice: APPLIANCE_NOTICES[outcome], model: modelId };
+}
 
 const field = (form: FormData, name: string): string => {
   const value = form.get(name);
@@ -95,34 +150,50 @@ async function signIn(
   username: string,
   password: string,
   page: AccountPage,
+  pendingModel: number | null,
 ): Promise<Outcome> {
-  if (!username || !password) return { page, notice: "wrong" };
+  // A refused form keeps the model to save, so the next try still saves it.
+  const keep = pendingModel === null ? {} : { model: pendingModel };
+  if (!username || !password) return { page, notice: "wrong", ...keep };
+  let token: string;
+  let customerId: number;
   try {
     const result = await payload.login({
       collection: CUSTOMER_COLLECTION,
       data: { username, password },
     });
-    if (!result.token) return { page, notice: "error" };
-    return { page: "account", token: result.token };
+    if (!result.token || !result.user)
+      return { page, notice: "error", ...keep };
+    token = result.token;
+    customerId = result.user.id;
   } catch (error) {
     // By name, not instanceof: see signInRefusal.
     const notice = signInRefusal(error);
-    if (notice) return { page, notice };
+    if (notice) return { page, notice, ...keep };
     throw error;
   }
+  if (pendingModel === null) return { page: "account", token };
+  // Signed in either way: the session's cookies are set whatever the save
+  // answered, and the account page says how it went.
+  const added = await addAppliance(payload, customerId, pendingModel, "");
+  return { ...added, token: added.token === null ? null : token };
 }
 
 async function signUp(payload: Payload, form: FormData): Promise<Outcome> {
   const page = "sign-up";
+  const pendingModel = parseModelId(form.get(APPLIANCE_MODEL_FIELD));
+  const refuse = (notice: AccountNotice): Outcome =>
+    pendingModel === null
+      ? { page, notice }
+      : { page, notice, model: pendingModel };
   const username = normalizeUsername(field(form, "username"));
   const password = field(form, "password");
-  if (usernameProblem(username)) return { page, notice: "username" };
-  if (passwordProblem(password)) return { page, notice: "password" };
-  if (password !== field(form, "confirm")) return { page, notice: "mismatch" };
+  if (usernameProblem(username)) return refuse("username");
+  if (passwordProblem(password)) return refuse("password");
+  if (password !== field(form, "confirm")) return refuse("mismatch");
   // The page says so before the form is sent; the database's trigger holds
   // the cap when two sign-ups race past this check.
-  if ((await accountCount(payload)) >= MAX_ACCOUNTS)
-    return { page, notice: "closed" };
+  if ((await accountCount(payload)) >= MAX_ACCOUNTS) return refuse("closed");
   const existing = await payload.find({
     collection: CUSTOMER_COLLECTION,
     where: { username: { equals: username } },
@@ -130,7 +201,7 @@ async function signUp(payload: Payload, form: FormData): Promise<Outcome> {
     depth: 0,
     overrideAccess: true,
   });
-  if (existing.totalDocs > 0) return { page, notice: "taken" };
+  if (existing.totalDocs > 0) return refuse("taken");
   try {
     await payload.create({
       collection: CUSTOMER_COLLECTION,
@@ -140,17 +211,16 @@ async function signUp(payload: Payload, form: FormData): Promise<Outcome> {
   } catch (error) {
     // The trigger refused the row, or another sign-up took the username
     // between the check and the insert.
-    if ((await accountCount(payload)) >= MAX_ACCOUNTS)
-      return { page, notice: "closed" };
+    if ((await accountCount(payload)) >= MAX_ACCOUNTS) return refuse("closed");
     const taken = await payload.count({
       collection: CUSTOMER_COLLECTION,
       where: { username: { equals: username } },
       overrideAccess: true,
     });
-    if (taken.totalDocs > 0) return { page, notice: "taken" };
+    if (taken.totalDocs > 0) return refuse("taken");
     throw error;
   }
-  return signIn(payload, username, password, page);
+  return signIn(payload, username, password, page, pendingModel);
 }
 
 async function signOut(
@@ -293,22 +363,78 @@ async function deleteAccount(
   return { page: "account", notice: "deleted", token: null };
 }
 
+type ApplianceIntent =
+  | "appliance-add"
+  | "appliance-rename"
+  | "appliance-remove";
+
+/** A row id the account page sends, or null: digits only. */
+const rowId = (form: FormData): number | null => parseModelId(form.get("id"));
+
+async function changeAppliance(
+  payload: Payload,
+  customer: SignedInCustomer,
+  form: FormData,
+  intent: ApplianceIntent,
+): Promise<Outcome> {
+  const page = "account";
+  if (intent === "appliance-add") {
+    const modelId = parseModelId(form.get(APPLIANCE_MODEL_FIELD));
+    const label = parseApplianceLabel(form.get(APPLIANCE_LABEL_FIELD));
+    if (modelId === null || label === null)
+      return { page, notice: "appliance-invalid" };
+    return addAppliance(payload, customer.id, modelId, label);
+  }
+  const id = rowId(form);
+  if (id === null) return { page, notice: "appliance-missing" };
+  let write: ApplianceWrite;
+  if (intent === "appliance-remove") write = { kind: "remove", id };
+  else {
+    const label = parseApplianceLabel(form.get(APPLIANCE_LABEL_FIELD));
+    if (label === null) return { page, notice: "appliance-invalid" };
+    write = { kind: "rename", id, label };
+  }
+  const outcome = await writeAppliance(poolOf(payload), customer.id, write);
+  return outcome === "no-account"
+    ? { page, notice: "session", token: null }
+    : { page, notice: APPLIANCE_NOTICES[outcome] };
+}
+
 /** The account page's forms, for a signed-in customer only. */
 async function accountChange(
   payload: Payload,
   request: NextRequest,
   form: FormData,
-  intent: "password" | AddressIntent | "delete",
+  intent: "password" | AddressIntent | ApplianceIntent | "delete",
 ): Promise<Outcome> {
   const customer = await signedInCustomer(request.headers);
-  // A session that ended, or an account the purge deleted: the cookies are
-  // cleared, and the page shows the sign-in form.
-  if (!customer) return { page: "account", notice: "session", token: null };
+  if (!customer) {
+    // A model page's button, used before signing in: the sign-in page,
+    // which saves the model once the visitor signs in or up.
+    const modelId =
+      intent === "appliance-add"
+        ? parseModelId(form.get(APPLIANCE_MODEL_FIELD))
+        : null;
+    if (modelId !== null)
+      return {
+        page: "account",
+        notice: "appliance-sign-in",
+        model: modelId,
+        token: null,
+      };
+    // A session that ended, or an account the purge deleted: the cookies
+    // are cleared, and the page shows the sign-in form.
+    return { page: "account", notice: "session", token: null };
+  }
   switch (intent) {
     case "password":
       return changePassword(payload, customer, form);
     case "delete":
       return deleteAccount(payload, customer, form);
+    case "appliance-add":
+    case "appliance-rename":
+    case "appliance-remove":
+      return changeAppliance(payload, customer, form, intent);
     default:
       return changeAddress(payload, customer, form, intent);
   }
@@ -322,6 +448,9 @@ async function outcome(request: NextRequest, form: FormData): Promise<Outcome> {
     case "address-add":
     case "address-edit":
     case "address-remove":
+    case "appliance-add":
+    case "appliance-rename":
+    case "appliance-remove":
     case "delete":
       return accountChange(payload, request, form, intent);
     case "sign-in":
@@ -330,6 +459,7 @@ async function outcome(request: NextRequest, form: FormData): Promise<Outcome> {
         normalizeUsername(field(form, "username")),
         field(form, "password"),
         "account",
+        parseModelId(form.get(APPLIANCE_MODEL_FIELD)),
       );
     case "sign-up":
       return signUp(payload, form);
@@ -339,6 +469,10 @@ async function outcome(request: NextRequest, form: FormData): Promise<Outcome> {
       return { page: "account", notice: "error" };
   }
 }
+
+/** Whether the form was sent by a script that reads the answer itself. */
+const wantsJson = (request: NextRequest): boolean =>
+  (request.headers.get("accept") ?? "").includes("application/json");
 
 export async function POST(request: NextRequest): Promise<Response> {
   if (!sameOrigin(request))
@@ -359,16 +493,21 @@ export async function POST(request: NextRequest): Promise<Response> {
     result = { page: "account", notice: "error" };
   }
 
-  const path = accountPagePath(locale, result.page);
-  const query = result.notice
-    ? `?${ACCOUNT_NOTICE_PARAM}=${result.notice}`
-    : "";
-  // A relative Location, so the redirect stays on the address the visitor
+  const params = new URLSearchParams();
+  if (result.notice) params.set(ACCOUNT_NOTICE_PARAM, result.notice);
+  if (result.model !== undefined)
+    params.set(APPLIANCE_MODEL_FIELD, String(result.model));
+  const query = params.size > 0 ? `?${params}` : "";
+  // A relative address, so the redirect stays on the address the visitor
   // used, whatever host the function sees.
-  const response = new NextResponse(null, {
-    status: 303,
-    headers: { ...NO_STORE, Location: `${path}${query}` },
-  });
+  const location = `${accountPagePath(locale, result.page)}${query}`;
+  const answer: AccountAnswer = { notice: result.notice ?? null, location };
+  const response = wantsJson(request)
+    ? NextResponse.json(answer, { headers: NO_STORE })
+    : new NextResponse(null, {
+        status: 303,
+        headers: { ...NO_STORE, Location: location },
+      });
   const secure = request.nextUrl.protocol === "https:";
   if (typeof result.token === "string") {
     response.cookies.set(SESSION_COOKIE, result.token, {

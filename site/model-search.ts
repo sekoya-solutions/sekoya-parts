@@ -11,6 +11,8 @@ export { MODEL_RESULTS } from "./search-key.ts";
 
 /** A model a search found. */
 export type ModelMatch = ModelKey & {
+  /** Its id, which the account page saves (issue #215). */
+  id: number;
   brand: string;
   /** Whether its search key equals the query's, not only starts with it. */
   exact: boolean;
@@ -41,7 +43,7 @@ export function modelSearchQuery(
     ? sql`AND m.brand_id = ${within.brandId} AND m.appliance_type = ${within.type}`
     : sql``;
   return sql`
-    SELECT m.reference, b.name AS brand, b.slug AS brand_slug,
+    SELECT m.id, m.reference, b.name AS brand, b.slug AS brand_slug,
            ${expression} = ${key} AS exact
       FROM appliance_models m
       JOIN brands b ON b.id = m.brand_id
@@ -60,12 +62,14 @@ export async function findModels(
 ): Promise<ModelMatch[]> {
   if (!/^[A-Z0-9]+$/.test(key)) throw new Error(`Not a search key: "${key}".`);
   const { rows } = await db.execute<{
+    id: number;
     reference: string;
     brand: string;
     brand_slug: string;
     exact: boolean;
   }>(modelSearchQuery(key, limit, within));
   return rows.map((row) => ({
+    id: row.id,
     reference: row.reference,
     brandSlug: row.brand_slug,
     brand: row.brand,

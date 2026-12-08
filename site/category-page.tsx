@@ -32,6 +32,7 @@ import { fill, getDictionary } from "./dictionary.ts";
 import { SiteFrame } from "./frame.tsx";
 import { ProductCard } from "./product-card.tsx";
 import { resolveCategory, resolveCategoryView } from "./resolve.ts";
+import { SavedFitBatch } from "./saved-fit-view.tsx";
 
 /** The address a category route was requested at. */
 export const requestedPath = (lang: string, section: string, page?: string) =>
@@ -276,6 +277,10 @@ export function ProductListing({
           />
         ))}
       </ul>
+      <SavedFitBatch
+        locale={locale}
+        productIds={rows.map(({ route }) => route.id)}
+      />
       {pages > 1 && (
         <nav className="pager">
           {page > 1 && (

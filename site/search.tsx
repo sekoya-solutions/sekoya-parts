@@ -24,6 +24,8 @@ import { SiteFrame } from "./frame.tsx";
 import { dateStrings, priceAt } from "./merchandising.ts";
 import { findModels, MODEL_RESULTS, type ModelMatch } from "./model-search.ts";
 import { Price, type ShownPrice } from "./product-card.tsx";
+import { productsFittingMine } from "./saved-fit-server.ts";
+import { FitMarkIcon } from "./saved-fit-view.tsx";
 import { MAX_QUERY_LENGTH, searchKey } from "./search-key.ts";
 
 /** Milliseconds since `start`, to a tenth. */
@@ -48,18 +50,19 @@ async function modelSearch(key: string | null) {
  */
 async function currentPrices(
   references: string[],
-): Promise<Map<string, ShownPrice>> {
+): Promise<Map<string, ShownPrice & { id: number }>> {
   if (references.length === 0) return new Map();
   const payload = await getPayload({ config });
   const db = (payload.db as unknown as PostgresAdapter).drizzle;
   const { rows } = await db.execute<{
+    id: number;
     reference: string;
     priceCents: number;
     salePriceCents: unknown;
     saleStartsAt: unknown;
     saleEndsAt: unknown;
   }>(sql`
-    SELECT reference, price_cents AS "priceCents",
+    SELECT id, reference, price_cents AS "priceCents",
            sale_price_cents AS "salePriceCents",
            sale_starts_at AS "saleStartsAt", sale_ends_at AS "saleEndsAt"
       FROM products WHERE reference IN (${sql.join(
@@ -71,7 +74,14 @@ async function currentPrices(
   return new Map(
     rows.map((row) => [
       row.reference,
-      priceAt({ priceCents: Number(row.priceCents), ...dateStrings(row) }, now),
+      {
+        ...priceAt(
+          { priceCents: Number(row.priceCents), ...dateStrings(row) },
+          now,
+        ),
+        // The product's id, for the check mark (issue #215).
+        id: Number(row.id),
+      },
     ]),
   );
 }
@@ -148,6 +158,12 @@ export async function SearchPage({
   const result = parts?.result;
   const shownParts = result?.status === "ok" ? result.parts : [];
   const prices = await currentPrices(shownParts.map((part) => part.reference));
+  // The parts that fit one of a signed-in customer's saved appliances (issue
+  // #215): this page reads the request on each visit anyway.
+  const fitting = await productsFittingMine(
+    new Headers(await headers()),
+    [...prices.values()].map((price) => price.id),
+  );
 
   return (
     <SiteFrame
@@ -223,6 +239,11 @@ export async function SearchPage({
                       }
                       locale={locale}
                     />
+                    {fitting.has(prices.get(part.reference)?.id ?? 0) && (
+                      <span className="fit-mark-inline" data-fit-mark="fits">
+                        <FitMarkIcon label={dictionary.fitsMine} />
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>

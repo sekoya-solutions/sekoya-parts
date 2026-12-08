@@ -21,7 +21,7 @@ export const MAX_MODEL_QUERY = 64;
 export type FinderModels = {
   /** True for the pair's most popular models, false for a search's matches. */
   popular: boolean;
-  models: { reference: string; path: string }[];
+  models: { id: number; reference: string; path: string }[];
 };
 
 /** The models route's address for a brand, a type and the field's text. */

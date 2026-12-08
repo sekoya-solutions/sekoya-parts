@@ -16,13 +16,12 @@ import { computedAt, type ProductRoute, readProduct } from "./product.tsx";
 import { ProductCard, type ShownPrice } from "./product-card.tsx";
 import { brandTag, CATALOG_TAG, categoryTag, productTags } from "./tags.ts";
 
-export async function RelatedProducts({
-  id,
-  locale,
-}: {
-  id: number;
-  locale: Locale;
-}) {
+/**
+ * A product's related products, in rank order: the ones its section lists,
+ * which the product page's fit answer also asks about (issue #215). Cached
+ * with the product's related rows' tag.
+ */
+export async function getRelatedIds(id: number): Promise<number[]> {
   "use cache: remote";
   cacheTag(productTags(id).related, CATALOG_TAG);
 
@@ -33,8 +32,22 @@ export async function RelatedProducts({
      WHERE product_id = ${id}
      ORDER BY rank
   `);
-  const ids = rows.map((row) => row.related_id);
+  return rows.map((row) => row.related_id);
+}
+
+export async function RelatedProducts({
+  id,
+  locale,
+}: {
+  id: number;
+  locale: Locale;
+}) {
+  "use cache: remote";
+  cacheTag(productTags(id).related, CATALOG_TAG);
+
+  const ids = await getRelatedIds(id);
   if (ids.length === 0) return null;
+  const payload = await getPayload({ config });
   const { docs } = await payload.find({
     collection: "products",
     where: { id: { in: ids } },

@@ -8,33 +8,21 @@
 // site/finder-data.ts; the page itself is not cached.
 
 import type { Metadata } from "next";
-import {
-  categoryPath,
-  homePath,
-  isApplianceType,
-  perLocale,
-} from "../../../site/addresses.ts";
+import { categoryPath, homePath, perLocale } from "../../../site/addresses.ts";
 import { getBrands } from "../../../site/brands.tsx";
 import { getCategories, getCategoryCounts } from "../../../site/categories.tsx";
-import {
-  applianceTypeName,
-  type Dictionary,
-  fill,
-  getDictionary,
-} from "../../../site/dictionary.ts";
+import { fill, getDictionary } from "../../../site/dictionary.ts";
 import { getTypesByBrand } from "../../../site/finder-data.ts";
+import { finderBrands, finderLabels } from "../../../site/finder-props.ts";
 import { SiteFrame } from "../../../site/frame.tsx";
 import { homeAlternates } from "../../../site/home.ts";
-import {
-  type FinderBrand,
-  type FinderLabels,
-  HomeFinder,
-} from "../../../site/home-finder.tsx";
+import { HomeFinder } from "../../../site/home-finder.tsx";
 import { categoryImage } from "../../../site/images.ts";
 import { CARD_SIZES, Picture } from "../../../site/picture.tsx";
 import { ProductCard } from "../../../site/product-card.tsx";
 import { HomePromotions } from "../../../site/promotions.tsx";
 import { localeOf } from "../../../site/resolve.ts";
+import { SavedFitBatch } from "../../../site/saved-fit-view.tsx";
 import { getShowcaseRows } from "../../../site/showcase.tsx";
 
 export async function generateMetadata({
@@ -149,6 +137,10 @@ export default async function HomePage({ params }: PageProps<"/[lang]">) {
               />
             ))}
           </ul>
+          <SavedFitBatch
+            locale={locale}
+            productIds={products.map(({ route }) => route.id)}
+          />
         </>
       )}
       {/* The site's name and introduction, last, as a text for search
@@ -170,47 +162,3 @@ export default async function HomePage({ params }: PageProps<"/[lang]">) {
     </SiteFrame>
   );
 }
-
-/**
- * The finder's brands, each with the appliance types it has models of, named
- * and sorted in the page's language. A brand with no model yet is left out.
- */
-function finderBrands(
-  brands: { slug: string; name: string; id: number }[],
-  typesByBrand: Record<number, string[]>,
-  dictionary: Dictionary,
-  collator: Intl.Collator,
-): FinderBrand[] {
-  return brands.flatMap((brand) => {
-    const types = (typesByBrand[brand.id] ?? []).filter(isApplianceType);
-    if (types.length === 0) return [];
-    return [
-      {
-        slug: brand.slug,
-        name: brand.name,
-        types: types
-          .map((value) => ({
-            value,
-            name: applianceTypeName(dictionary, value),
-          }))
-          .sort((a, b) => collator.compare(a.name, b.name)),
-      },
-    ];
-  });
-}
-
-/** The finder's labels, so the browser loads no dictionary. */
-const finderLabels = (dictionary: Dictionary): FinderLabels => ({
-  brand: dictionary.finderBrand,
-  chooseBrand: dictionary.finderChooseBrand,
-  noBrand: dictionary.finderNoBrand,
-  type: dictionary.finderType,
-  chooseType: dictionary.finderChooseType,
-  model: dictionary.finderModel,
-  chooseModel: dictionary.finderChooseModel,
-  popular: dictionary.finderPopular,
-  noModel: dictionary.finderNoMatch,
-  searching: dictionary.finderSearching,
-  error: dictionary.finderError,
-  submit: dictionary.finderNext,
-});

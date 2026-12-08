@@ -8,6 +8,7 @@ import { isLocale } from "../../../site/addresses.ts";
 import { getDictionary } from "../../../site/dictionary.ts";
 import { fontVariables } from "../../../site/fonts.ts";
 import { SkipLink } from "../../../site/frame.tsx";
+import { SignedInMarker } from "../../../site/signed-in-marker.tsx";
 import { siteUrl } from "../../../site/site-url.ts";
 import "../../../site/site.css";
 
@@ -36,7 +37,12 @@ export default async function LanguageLayout({
   const { lang } = await params;
   if (!isLocale(lang)) notFound();
   return (
-    <html lang={lang} className={fontVariables}>
+    // The signed-in marker sets an attribute on <html> before React hydrates
+    // it (issue #215): the warning about it is expected, on this element only.
+    <html lang={lang} className={fontVariables} suppressHydrationWarning>
+      <head>
+        <SignedInMarker />
+      </head>
       <body>
         <SkipLink locale={lang} />
         {children}

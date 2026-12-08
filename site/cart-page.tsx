@@ -15,7 +15,7 @@
 // the catalog and Payload's values (site/cart-pricing.ts), then "Complete
 // your repair" suggestions from the lines' related products.
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import type { Locale } from "../cms/locales.ts";
 import { CART_ROUTE } from "./add-to-cart.tsx";
 import {
@@ -56,6 +56,8 @@ import { availabilityKey } from "./merchandising.ts";
 import { ProductCardImage } from "./picture.tsx";
 import { formatPrice } from "./product.tsx";
 import { Price, ProductCard } from "./product-card.tsx";
+import { productsFittingMine } from "./saved-fit-server.ts";
+import { FitMarkIcon } from "./saved-fit-view.tsx";
 
 export const cartMetadata = (locale: Locale): Metadata => ({
   title: `${getDictionary(locale).cartTitle} | Sekoya Parts`,
@@ -145,7 +147,11 @@ async function CartContents({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const dictionary = getDictionary(locale);
-  const [store, query] = await Promise.all([cookies(), searchParams]);
+  const [store, query, requestHeaders] = await Promise.all([
+    cookies(),
+    searchParams,
+    headers(),
+  ]);
   const notice = query[CART_NOTICE_PARAM];
   const cart = parseCart(store.get(CART_COOKIE)?.value);
   const applied = normalizeCode(store.get(PROMO_COOKIE)?.value);
@@ -155,6 +161,12 @@ async function CartContents({
     applied ? readCode(applied) : null,
     readCode(DEMO_CODE),
     readSuggestions(cart),
+  ]);
+  // The check marks of the lines and suggestions that fit one of a signed-in
+  // customer's saved appliances (issue #215).
+  const fitting = await productsFittingMine(new Headers(requestHeaders), [
+    ...lines.map((line) => line.route.id),
+    ...suggestions.map(({ route }) => route.id),
   ]);
   const now = Date.now();
   const subtotal = subtotalCents(lines);
@@ -190,6 +202,11 @@ async function CartContents({
                   <a href={line.route.paths[locale]} className="font-bold">
                     {line.route.names[locale]}
                   </a>
+                  {fitting.has(line.route.id) && (
+                    <span className="fit-mark-inline" data-fit-mark="fits">
+                      <FitMarkIcon label={dictionary.fitsMine} />
+                    </span>
+                  )}
                   <p className="mt-1">
                     {dictionary.cartUnitPrice}:{" "}
                     <Price
@@ -248,6 +265,7 @@ async function CartContents({
           />
           <Suggestions
             suggestions={suggestions}
+            fitting={fitting}
             locale={locale}
             dictionary={dictionary}
           />
@@ -365,10 +383,12 @@ function CodeForm({
 
 function Suggestions({
   suggestions,
+  fitting,
   locale,
   dictionary,
 }: {
   suggestions: readonly Suggestion[];
+  fitting: ReadonlySet<number>;
   locale: Locale;
   dictionary: Dictionary;
 }) {
@@ -388,6 +408,7 @@ function Suggestions({
             index={index}
             lazy
             plainPost
+            fits={fitting.has(route.id)}
           />
         ))}
       </ul>

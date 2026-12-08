@@ -19,6 +19,7 @@ import * as migration_20261116_225211_customer_addresses from "./20261116_225211
 import * as migration_20261117_075041_orders from "./20261117_075041_orders";
 import * as migration_20261117_120000_customer_orders from "./20261117_120000_customer_orders";
 import * as migration_20261117_124829_home_finder_promotions from "./20261117_124829_home_finder_promotions";
+import * as migration_20261208_120000_customer_appliances from "./20261208_120000_customer_appliances";
 
 export const migrations = [
   {
@@ -125,5 +126,10 @@ export const migrations = [
     up: migration_20261117_124829_home_finder_promotions.up,
     down: migration_20261117_124829_home_finder_promotions.down,
     name: "20261117_124829_home_finder_promotions",
+  },
+  {
+    up: migration_20261208_120000_customer_appliances.up,
+    down: migration_20261208_120000_customer_appliances.down,
+    name: "20261208_120000_customer_appliances",
   },
 ];

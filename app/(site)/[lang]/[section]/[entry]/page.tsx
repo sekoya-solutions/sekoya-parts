@@ -12,7 +12,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import type { Locale } from "../../../../../cms/locales.ts";
+import { ACCOUNT_ROUTE } from "../../../../../site/account-rules.ts";
+import { AddAppliance } from "../../../../../site/add-appliance.tsx";
 import {
+  accountPath,
   categoryPath,
   fitPath,
   isBrandWord,
@@ -53,13 +56,18 @@ import {
 import { ProductGallery } from "../../../../../site/product-gallery.tsx";
 import { RecentlyViewed } from "../../../../../site/recently-viewed.tsx";
 import { PRODUCT_PAGE_REFERENCES } from "../../../../../site/references.ts";
-import { RelatedProducts } from "../../../../../site/related.tsx";
+import {
+  getRelatedIds,
+  RelatedProducts,
+} from "../../../../../site/related.tsx";
 import {
   localeOf,
   millionProductParams,
   resolveModel,
   resolveProduct,
 } from "../../../../../site/resolve.ts";
+import { MAX_APPLIANCES } from "../../../../../site/saved-appliances.ts";
+import { SavedFitAnswerView } from "../../../../../site/saved-fit-answer.tsx";
 
 // Built in advance in each language: the product with a million compatible
 // models. The other products and the models render on their first visit
@@ -151,10 +159,11 @@ async function ProductPage(locale: Locale, section: string, entry: string) {
   const hasGallery = gallery.length > 0;
   // The text's column from 48rem: beside the gallery, or the only one.
   const beside = hasGallery ? "md:col-start-2" : "";
-  const [references, total, categories] = await Promise.all([
+  const [references, total, categories, relatedIds] = await Promise.all([
     getReferenceRows(id, 1, PRODUCT_PAGE_REFERENCES),
     getReferenceTotal(id),
     getCategories(),
+    getRelatedIds(id),
   ]);
   const category = categories.find((c) => c.id === route.categoryId);
 
@@ -218,6 +227,19 @@ async function ProductPage(locale: Locale, section: string, entry: string) {
           part={route.reference}
           action={fitPath(locale)}
           labels={fitCheckLabels(dictionary)}
+        />
+        {/* The same empty block for everyone, filled in the browser for a
+            signed-in customer (issue #215). */}
+        <SavedFitAnswerView
+          locale={locale}
+          productId={id}
+          relatedIds={relatedIds}
+          accountPath={accountPath(locale)}
+          labels={{
+            fits: dictionary.savedFitYes,
+            fitsNot: dictionary.savedFitNo,
+            none: dictionary.savedFitNone,
+          }}
         />
       </div>
       <h2 className="mt-10 mb-4 text-2xl font-bold">
@@ -284,6 +306,23 @@ async function ModelPage(locale: Locale, section: string, entry: string) {
           appliance: applianceTypeName(dictionary, model.applianceType),
         })}
       </p>
+      {/* The same form for every visitor (issue #215): the answer appears
+          under it once the visitor uses it. */}
+      <AddAppliance
+        locale={locale}
+        modelId={model.id}
+        action={ACCOUNT_ROUTE}
+        accountPath={accountPath(locale)}
+        labels={{
+          button: dictionary.applianceAddToMine,
+          adding: dictionary.applianceAdding,
+          added: dictionary.applianceAddedShort,
+          already: dictionary.applianceAlreadyShort,
+          full: fill(dictionary.appliancesFull, { max: MAX_APPLIANCES }),
+          error: dictionary.applianceAddError,
+          seeAppliances: dictionary.applianceSeeAll,
+        }}
+      />
       <h2 className="mt-10 mb-4 text-2xl font-bold">
         {dictionary.compatibleParts}
       </h2>

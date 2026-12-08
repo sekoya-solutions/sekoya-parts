@@ -102,6 +102,16 @@ export const ACCOUNT_NOTICES = [
   "address-missing",
   "session",
   "deleted",
+  // Saved appliances (issue #215).
+  "appliance-added",
+  "appliance-renamed",
+  "appliance-removed",
+  "appliance-already",
+  "appliance-full",
+  "appliance-invalid",
+  "appliance-missing",
+  // A visitor who is not signed in used a model page's button.
+  "appliance-sign-in",
 ] as const;
 
 export type AccountNotice = (typeof ACCOUNT_NOTICES)[number];
@@ -113,6 +123,12 @@ export const DONE_NOTICES: readonly AccountNotice[] = [
   "address-saved",
   "address-removed",
   "deleted",
+  "appliance-added",
+  "appliance-renamed",
+  "appliance-removed",
+  // Nothing to do: the appliance was saved already.
+  "appliance-already",
+  "appliance-sign-in",
 ];
 
 /**
@@ -157,3 +173,9 @@ export const ORDER_PARAM = "order";
 
 /** The most recent placed orders the account page lists (issue #188). */
 export const ORDER_LIST_MAX = 20;
+
+/**
+ * What the account route answers a script that asks for JSON (issue #215):
+ * the notice it would show, and the account page it would lead to.
+ */
+export type AccountAnswer = { notice: AccountNotice | null; location: string };

@@ -42,6 +42,7 @@ import {
   skippedAudits,
   splitWarmUp,
   targetOf,
+  templateOf,
   toolbarRequests,
 } from "../scripts/lighthouse-report.ts";
 import { COMMIT_HEADER, commitHeaders } from "../site/commit.ts";
@@ -374,6 +375,18 @@ describe("pages", () => {
     expect(() => pageArgument("categories=/fr/x")).toThrow(
       /not a page template/,
     );
+    expect(() => pageArgument("home-mine=/fr")).toThrow(/not a page template/);
+  });
+  it("measures a template twice under another name, which leads to it", () => {
+    expect(pageArgument("product-mine=/fr/p/sp000001")).toEqual({
+      page: "product-mine",
+      address: "/fr/p/sp000001",
+    });
+    expect(templateOf("product-mine")).toBe("product");
+    expect(templateOf("product")).toBe("product");
+    expect(
+      pageArguments(["product=/fr/p/sp000001", "product-mine=/fr/p/sp000001"]),
+    ).toHaveLength(2);
   });
   it("names one check per page", () => {
     expect(checkName(figures[0] as Figures)).toBe(
