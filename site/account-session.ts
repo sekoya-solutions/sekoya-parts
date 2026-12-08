@@ -9,17 +9,30 @@ import { CUSTOMER_COLLECTION } from "../cms/collections/customers.ts";
 
 export type SignedInCustomer = { id: number; username: string; sid?: string };
 
-/** The signed-in customer of a request's headers, or null. */
-export async function signedInCustomer(
+/**
+ * A request's session: its customer, or null, and whether its cookie names
+ * a user of another collection, an editor, whose session is none of the
+ * site's to end (issue #215).
+ */
+export async function requestSession(
   headers: Headers,
-): Promise<SignedInCustomer | null> {
+): Promise<{ customer: SignedInCustomer | null; editor: boolean }> {
   const payload = await getPayload({ config });
   const { user } = await payload.auth({ headers });
-  if (!user || user.collection !== CUSTOMER_COLLECTION) return null;
+  if (!user) return { customer: null, editor: false };
+  if (user.collection !== CUSTOMER_COLLECTION)
+    return { customer: null, editor: true };
   const { id, username, _sid } = user as unknown as {
     id: number;
     username: string;
     _sid?: string;
   };
-  return { id, username, sid: _sid };
+  return { customer: { id, username, sid: _sid }, editor: false };
+}
+
+/** The signed-in customer of a request's headers, or null. */
+export async function signedInCustomer(
+  headers: Headers,
+): Promise<SignedInCustomer | null> {
+  return (await requestSession(headers)).customer;
 }

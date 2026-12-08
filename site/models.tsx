@@ -18,6 +18,7 @@ import { priceAt } from "./merchandising.ts";
 import { setPriceLifetime } from "./price-cache.ts";
 import { computedAt, type ProductRoute, readProduct } from "./product.tsx";
 import { ProductCard, type ShownPrice } from "./product-card.tsx";
+import { SavedFitBatch } from "./saved-fit-view.tsx";
 import {
   brandSlugTag,
   brandTag,
@@ -263,16 +264,22 @@ export async function ModelProducts({
   }
 
   return (
-    <ul data-computed-at={computedAt()} className="product-list">
-      {products.map(({ route, price }, index) => (
-        <ProductCard
-          key={route.id}
-          route={route}
-          price={price}
-          locale={locale}
-          index={index}
-        />
-      ))}
-    </ul>
+    <>
+      <ul data-computed-at={computedAt()} className="product-list">
+        {products.map(({ route, price }, index) => (
+          <ProductCard
+            key={route.id}
+            route={route}
+            price={price}
+            locale={locale}
+            index={index}
+          />
+        ))}
+      </ul>
+      <SavedFitBatch
+        locale={locale}
+        productIds={products.map(({ route }) => route.id)}
+      />
+    </>
   );
 }

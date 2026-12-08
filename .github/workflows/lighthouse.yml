@@ -85,7 +85,11 @@ jobs:
       # follows its page's name, which names its check (issue #96) and the
       # template the measured page must be, or the run stops.
       # Paused (owner decision, 2026-11-17, PR #197): only the home, category
-      # and product pages are measured for now. Each "# paused:" line is a
+      # and product pages are measured for now, and since issue #215 (owner
+      # decision, 2026-12-08) product-mine: the same product page signed in,
+      # with an account of the run's own that has saved one model the
+      # product fits and is deleted at the end, each measured run seeded
+      # like the product page's and holding the account's cookies. Each "# paused:" line is a
       # page argument to move back to the end of the command below;
       # e2e/lighthouse-pages.spec.ts still checks that their addresses lead
       # to their templates.
@@ -108,6 +112,7 @@ jobs:
         run: >-
           node scripts/lighthouse.ts "$DEPLOY_ENVIRONMENT" "$DEPLOY_URL"
           home=/fr category=first-link:/fr:categories:/fr/ product=/fr/p/sp000001
+          product-mine=/fr/p/sp000001
       # The script writes only reports it has redacted and checked for the
       # secret. The repository is public: any signed-in GitHub user can
       # download them.

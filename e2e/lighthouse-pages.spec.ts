@@ -8,6 +8,9 @@
 // and order pages are read signed in, with a demo order placed through the
 // checkout, as the script's own account does (issue #188). Each page's
 // noindex tag must match the templates production's run expects to carry one.
+// A measure named otherwise (MEASURES) leads to its template: product-mine
+// (issue #215) to the product page, whose first reference must lead to a
+// model page with the "Add to my appliances" form the script saves it from.
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { type APIRequestContext, expect, test } from "@playwright/test";
@@ -17,8 +20,9 @@ import {
   mainTemplate,
   NOINDEX_TEMPLATES,
   pageArguments,
+  templateOf,
 } from "../scripts/lighthouse-report.ts";
-import { checkoutPagePath } from "../site/addresses.ts";
+import { checkoutPagePath, MODEL_WORDS } from "../site/addresses.ts";
 import { CART_COOKIE } from "../site/cart.ts";
 
 const BASE = "http://localhost:3100";
@@ -100,16 +104,19 @@ const pages = pageArguments(
   [...measured, ...pausedPages()].map((p) => `${p.page}=${p.address}`),
 );
 
-test("the workflow measures the home, category and product pages, the others paused", () => {
+test("the workflow measures the home, category and product pages, the product page signed in, the others paused", () => {
   expect(measured.map((p) => p.page).sort()).toEqual([
     "category",
     "home",
     "product",
+    "product-mine",
   ]);
+  const address = (name: string) => measured.find((p) => p.page === name);
+  expect(address("product-mine")?.address).toBe(address("product")?.address);
 });
 
 test("the workflow names the thirteen templates, measured or paused", () => {
-  expect(pages.map((p) => p.page).sort()).toEqual([
+  expect([...new Set(pages.map((p) => templateOf(p.page)))].sort()).toEqual([
     "account",
     "brand",
     "cart",
@@ -127,7 +134,7 @@ test("the workflow names the thirteen templates, measured or paused", () => {
 });
 
 for (const { page, address } of pages) {
-  test(`Lighthouse's ${page} address leads to a ${page} page`, async ({
+  test(`Lighthouse's ${page} address leads to a ${templateOf(page)} page`, async ({
     context,
     page: browserPage,
   }) => {
@@ -151,14 +158,23 @@ for (const { page, address } of pages) {
     const response = await request.get(path);
     expect(response.status(), path).toBe(200);
     const html = await response.text();
-    expect(mainTemplate(html), path).toBe(page);
+    expect(mainTemplate(html), path).toBe(templateOf(page));
     // Production's run expects a noindex tag exactly on NOINDEX_TEMPLATES,
     // an audit previews skip: the checkout's steps were missing from it, and
     // only production's run for 9a5b93f found out (issue #188).
     expect(
       /<meta name="robots" content="[^"]*noindex/.test(html),
       `${path}: noindex`,
-    ).toBe(NOINDEX_TEMPLATES.includes(page));
+    ).toBe(NOINDEX_TEMPLATES.includes(templateOf(page)));
+    if (page === "product-mine") {
+      const model = firstMainLink(html, `/fr/${MODEL_WORDS.fr}/`, "references");
+      expect(model, `${path}: no model in its references`).toBeTruthy();
+      const modelHtml = await (await request.get(model as string)).text();
+      expect(mainTemplate(modelHtml)).toBe("model");
+      expect(modelHtml).toMatch(
+        /<form[^>]*data-add-appliance[\s\S]*?name="model" value="\d+"/,
+      );
+    }
     await remove?.();
   });
 }

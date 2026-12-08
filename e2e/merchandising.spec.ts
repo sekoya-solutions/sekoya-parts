@@ -24,9 +24,17 @@ async function cardOnSale(page: Page, locale: Locale) {
       if ((await card.count()) === 0) continue;
       return {
         href: (await card.locator(":scope > a").getAttribute("href")) as string,
-        price: cents(await card.locator(":scope > span").textContent()),
-        former: cents(await card.locator(":scope > s").textContent()),
-        badge: (await card.locator(":scope > mark").textContent()) as string,
+        price: cents(
+          await card
+            .locator(":scope > .card-price > span:not([data-fit-mark])")
+            .textContent(),
+        ),
+        former: cents(
+          await card.locator(":scope > .card-price > s").textContent(),
+        ),
+        badge: (await card
+          .locator(":scope > .card-price > mark")
+          .textContent()) as string,
       };
     }
   throw new Error(`No card on sale in ${locale}.`);

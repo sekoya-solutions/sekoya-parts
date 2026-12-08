@@ -44,14 +44,14 @@ export async function getTypesByBrand(): Promise<Record<number, string[]>> {
 export async function getPopularModels(
   brandId: number,
   type: string,
-): Promise<string[]> {
+): Promise<{ id: number; reference: string }[]> {
   "use cache: remote";
   cacheLife("max");
   cacheTag(brandTag(brandId), CATALOG_TAG);
 
   const drizzle = await database();
-  const { rows } = await drizzle.execute<{ reference: string }>(sql`
-    SELECT m.reference
+  const { rows } = await drizzle.execute<{ id: number; reference: string }>(sql`
+    SELECT m.id, m.reference
       FROM appliance_models m
       LEFT JOIN compatibility c ON c.model_id = m.id
      WHERE m.brand_id = ${brandId} AND m.appliance_type = ${type}
@@ -59,5 +59,5 @@ export async function getPopularModels(
      ORDER BY count(c.product_id) DESC, m.reference
      LIMIT ${POPULAR_MODELS}
   `);
-  return rows.map((row) => row.reference);
+  return rows.map((row) => ({ id: row.id, reference: row.reference }));
 }

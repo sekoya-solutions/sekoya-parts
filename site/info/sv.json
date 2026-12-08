@@ -161,6 +161,7 @@
         "paragraphs": [
           "Om du skapar ett demokonto sparar webbplatsen i sin databas, som ligger i Europa, kontots användarnamn, en hash av lösenordet (aldrig själva lösenordet), datumet för den senaste inloggningen, dess öppna sessioner (en identifierare och en utgångstid) och de adresser du sparar i det, högst fem (ett namn, en postadress och ett land). Den frågar inte efter någon e-postadress. En daglig uppgift raderar varje konto vars senaste inloggning är mer än 30 dagar gammal, tillsammans med dess adresser och dess beställningar.",
           "På sidan ”Mitt konto” hittar du dina beställningar och kan redigera eller ta bort varje adress, och ”Ta bort mitt konto” raderar kontot, dess adresser, dess beställningar och dess sessioner direkt och för alltid.",
+          "Du kan också spara dina apparater där, högst fem: var och en är en modell ur katalogen, med ett valfritt namn som du ger den. Medan du är inloggad frågar webbplatsens sidor dess server om de visade delarna passar dina apparater; svaret sparas aldrig. Dina apparater raderas med kontot, och du kan ta bort var och en av dem på din kontosida.",
           "Medan du är inloggad sätter webbplatsen två kakor i 2 timmar: payload-token, som bara servern kan läsa och som bär din session, och account_v1, som bara anger att en session är öppen, så att sidhuvudet kan visa det. De är strikt nödvändiga för kontot. När du loggar ut raderas båda; din varukorg sparas."
         ]
       },

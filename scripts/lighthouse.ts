@@ -40,7 +40,11 @@ import {
   SESSION_COOKIE,
   SIGNED_IN_COOKIE,
 } from "../site/account-rules.ts";
-import { accountPath, checkoutPagePath } from "../site/addresses.ts";
+import {
+  accountPath,
+  checkoutPagePath,
+  MODEL_WORDS,
+} from "../site/addresses.ts";
 import { CART_COOKIE, serializeCart } from "../site/cart.ts";
 import { CHECKOUT_COOKIE, CHECKOUT_ROUTE } from "../site/checkout-rules.ts";
 import { COMMIT_HEADER } from "../site/commit.ts";
@@ -58,6 +62,7 @@ import {
   firstMainLink,
   gateText,
   linkedAddress,
+  MEASURES,
   mainTemplate,
   NOINDEX_TEMPLATES,
   PREVIEW_SKIPPED_AUDITS,
@@ -72,9 +77,15 @@ import {
   skippedAudits,
   splitWarmUp,
   targetOf,
+  templateOf,
   toolbarRequests,
 } from "./lighthouse-report.ts";
-import { chromePath, SEEDED_PRODUCTS, seedProfile } from "./lighthouse-seed.ts";
+import {
+  chromePath,
+  type ProfileCookie,
+  SEEDED_PRODUCTS,
+  seedProfile,
+} from "./lighthouse-seed.ts";
 import { isAllowed, parseRobots } from "./robots-match.ts";
 
 // Measured runs per address; each address also gets one warm-up run first,
@@ -85,6 +96,14 @@ const RUNS = 3;
 // warm-up run has none, and each measured run starts from a profile that
 // scripts/lighthouse-seed.ts filled, which the element count confirms.
 const SEEDED_PAGE = "product";
+// The product page signed in (issue #215, owner decision of 2026-12-08):
+// the run's own account saves the first model of the page's reference list
+// (saveApplianceForRun), and each measured run starts from a profile seeded
+// as the product page's are, which also holds the account's cookies, so the
+// signed-in marker, the fit answer and the related cards' marks run as in a
+// customer's browser. The seeding checks the answer shows the appliance.
+const MINE_PAGE = "product-mine";
+const SEEDED_PAGES = [SEEDED_PAGE, MINE_PAGE];
 const LHCI_DIR = ".lighthouseci";
 // The cart page (issue #168) is measured with a cart: the cart cookie of
 // products 1 to 3, which every catalog holds, sent as a header with every
@@ -296,7 +315,7 @@ async function signUpForRun(): Promise<RunAccount> {
     throw new Error(
       `The run's sign-up answered ${response.status} to ${location ?? "nowhere"}${token ? "" : ", with no session"}.`,
     );
-  console.log("Signed up the run's own account for the account page.");
+  console.log("Signed up the run's own account for the signed-in pages.");
   return {
     username,
     password,
@@ -392,6 +411,53 @@ async function placeOrderForRun(account: RunAccount): Promise<void> {
   );
 }
 
+/**
+ * Saves, for the run's account, the first model the product page lists in
+ * its references (data-list, AGENTS.md section 3), which the product fits,
+ * from that model page's own "Add to my appliances" form. The appliance goes
+ * with the account when the run deletes it.
+ */
+async function saveApplianceForRun(
+  account: RunAccount,
+  productHtml: string,
+): Promise<void> {
+  const modelHref = firstMainLink(
+    productHtml,
+    `/fr/${MODEL_WORDS.fr}/`,
+    "references",
+  );
+  if (!modelHref) throw new Error("The product page lists no model.");
+  const modelPage = await request(modelHref);
+  const modelHtml = await modelPage.text();
+  const modelId =
+    /<form[^>]*data-add-appliance[\s\S]*?name="model" value="(\d+)"/.exec(
+      modelHtml,
+    )?.[1];
+  if (
+    modelPage.status !== 200 ||
+    mainTemplate(modelHtml) !== "model" ||
+    !modelId
+  )
+    throw new Error(
+      `${modelHref} answered ${modelPage.status} without its "Add to my appliances" form.`,
+    );
+  const response = await postAccount(
+    { intent: "appliance-add", model: modelId },
+    account.header,
+  );
+  const location = response.headers.get("location") ?? "";
+  if (
+    response.status !== 303 ||
+    !location.startsWith(
+      `${accountPath("fr")}?${ACCOUNT_NOTICE_PARAM}=appliance-added`,
+    )
+  )
+    throw new Error(
+      `The run's appliance answered ${response.status} to ${location || "nowhere"}.`,
+    );
+  console.log(`Saved ${modelHref} as the run account's appliance.`);
+}
+
 /** Sends the delivery step for the run's cart and returns the draft's cookie. */
 async function startDraftForRun(): Promise<RunDraft> {
   const response = await postTo(
@@ -480,10 +546,11 @@ async function firstLink(
 // The run's account and its order come before the first requests: the
 // order page is reached from the account page's list, signed in.
 let runAccount: RunAccount | null = null;
-if (pages.some(({ page }) => ACCOUNT_PAGES.includes(page))) {
+if (pages.some(({ page }) => [...ACCOUNT_PAGES, MINE_PAGE].includes(page))) {
   try {
     runAccount = await signUpForRun();
-    await placeOrderForRun(runAccount);
+    if (pages.some(({ page }) => ACCOUNT_PAGES.includes(page)))
+      await placeOrderForRun(runAccount);
   } catch (error) {
     await stop(
       `::error title=Lighthouse::Stopped: ${(error as Error).message}`,
@@ -495,7 +562,7 @@ if (pages.some(({ page }) => ACCOUNT_PAGES.includes(page))) {
 const cookiesFor = (page: string): Record<string, string> =>
   CART_COOKIE_PAGES.includes(page)
     ? cartHeader
-    : ACCOUNT_PAGES.includes(page) && runAccount
+    : [...ACCOUNT_PAGES, MINE_PAGE].includes(page) && runAccount
       ? runAccount.header
       : {};
 
@@ -521,10 +588,21 @@ for (const { page, address } of pages) {
   // that leads elsewhere, as the home page's first link did twice (issues
   // #144 and #155), stops the run rather than scoring the wrong page.
   const template = mainTemplate(html);
-  if (template !== page) {
+  if (template !== templateOf(page)) {
     await stop(
-      `::error title=Lighthouse::Stopped: ${path} is a ${template ?? "unmarked"} page, not the ${page} page its check measures.`,
+      `::error title=Lighthouse::Stopped: ${path} is a ${template ?? "unmarked"} page, not the ${templateOf(page)} page its check measures.`,
     );
+  }
+  // Signed in as the run's account, which saves the product's first model.
+  if (page === MINE_PAGE) {
+    if (!runAccount) await stop("Stopped: no run account for product-mine.");
+    try {
+      await saveApplianceForRun(runAccount as RunAccount, html);
+    } catch (error) {
+      await stop(
+        `::error title=Lighthouse::Stopped: ${(error as Error).message}`,
+      );
+    }
   }
   if (page === CART_PAGE) {
     const lines = html.split("data-cart-line=").length - 1;
@@ -614,9 +692,15 @@ const profiles: string[] = [];
 let runDraft: RunDraft | null = null;
 try {
   const chrome = await chromePath();
-  // One Lighthouse CI collect, adding its reports to the earlier ones.
+  // Each measure's reports, read after each collect: product and
+  // product-mine measure the same address, so reports are told apart by
+  // the collect that made them, never by their address alone.
+  const reportsOf = new Map<Figures, Report[]>();
+  const read = new Set<string>();
+  // One Lighthouse CI collect, adding its reports to the earlier ones, then
+  // giving each new report to its measure, by address among those it measured.
   const collect = (
-    paths: string[],
+    entries: Figures[],
     runs: number,
     seeded?: { profile: string },
     extra: Record<string, string> = {},
@@ -627,7 +711,7 @@ try {
       JSON.stringify({
         ci: {
           collect: {
-            url: paths.map((path) => new URL(path, base).href),
+            url: entries.map(({ path }) => new URL(path, base).href),
             numberOfRuns: runs,
             chromePath: chrome,
             settings: {
@@ -650,20 +734,31 @@ try {
     );
     if (lhci.status !== 0)
       throw new Error(`Lighthouse CI exited with ${lhci.status}.`);
+    for (const file of readdirSync(LHCI_DIR)) {
+      if (!file.startsWith("lhr-") || !file.endsWith(".json") || read.has(file))
+        continue;
+      read.add(file);
+      const report = JSON.parse(
+        readFileSync(join(LHCI_DIR, file), "utf8"),
+      ) as Report;
+      const { pathname, search } = new URL(report.requestedUrl);
+      const entry = entries.find(({ path }) => path === `${pathname}${search}`);
+      if (!entry)
+        throw new Error(
+          `${report.requestedUrl}: a report for no address measured.`,
+        );
+      reportsOf.set(entry, [...(reportsOf.get(entry) ?? []), report]);
+    }
   };
   const plain = figures.filter(
     ({ page }) =>
-      ![SEEDED_PAGE, ...ACCOUNT_PAGES, ...CART_COOKIE_PAGES].includes(page),
+      ![...SEEDED_PAGES, ...ACCOUNT_PAGES, ...CART_COOKIE_PAGES].includes(page),
   );
-  if (plain.length > 0)
-    collect(
-      plain.map(({ path }) => path),
-      RUNS + 1,
-    );
-  for (const { path } of figures.filter(
+  if (plain.length > 0) collect(plain, RUNS + 1);
+  for (const entry of figures.filter(
     ({ page }) => page === CART_PAGE || page === CHECKOUT_PAGE,
   ))
-    collect([path], RUNS + 1, undefined, cartHeader);
+    collect([entry], RUNS + 1, undefined, cartHeader);
   for (const entry of figures.filter(({ page }) => page === PAYMENT_PAGE)) {
     runDraft ??= await startDraftForRun();
     // The first request, with the draft this time: the page must show it,
@@ -680,36 +775,40 @@ try {
       );
     entry.htmlBytes = Buffer.byteLength(html);
     entry.cache = response.headers.get("x-vercel-cache") ?? "";
-    collect([entry.path], RUNS + 1, undefined, runDraft.header);
+    collect([entry], RUNS + 1, undefined, runDraft.header);
   }
   // Their first request was signed in already, and checked the page.
-  for (const { path, page } of figures)
-    if (ACCOUNT_PAGES.includes(page) && runAccount)
-      collect([path], RUNS + 1, undefined, runAccount.header);
-  for (const { path } of figures.filter(({ page }) => page === SEEDED_PAGE)) {
+  for (const entry of figures)
+    if (ACCOUNT_PAGES.includes(entry.page) && runAccount)
+      collect([entry], RUNS + 1, undefined, runAccount.header);
+  for (const entry of figures.filter(({ page }) =>
+    SEEDED_PAGES.includes(page),
+  )) {
+    // product-mine's profiles also hold the run account's cookies.
+    const cookies: ProfileCookie[] =
+      entry.page === MINE_PAGE && runAccount
+        ? [
+            { name: SESSION_COOKIE, value: runAccount.token, httpOnly: true },
+            { name: SIGNED_IN_COOKIE, value: "1", httpOnly: false },
+          ]
+        : [];
     // The warm-up without a history, then each run from a seeded profile.
-    collect([path], 1);
+    collect([entry], 1);
     for (let run = 0; run < RUNS; run++) {
       const profile = await seedProfile(
-        new URL(path, base).href,
+        new URL(entry.path, base).href,
         headers,
         chrome,
+        cookies,
       );
       profiles.push(profile);
-      collect([path], 1, { profile });
+      collect([entry], 1, { profile });
     }
   }
 
-  const reports = readdirSync(LHCI_DIR)
-    .filter((file) => file.startsWith("lhr-") && file.endsWith(".json"))
-    .map(
-      (file) =>
-        JSON.parse(readFileSync(join(LHCI_DIR, file), "utf8")) as Report,
-    );
-  const byPath = splitWarmUp(reports);
   for (const entry of figures) {
     const { path } = entry;
-    const split = byPath.get(path);
+    const split = splitWarmUp(reportsOf.get(entry) ?? []).get(path);
     if (!split || split.runs.length !== RUNS)
       throw new Error(
         `${path}: ${split?.runs.length ?? 0} runs after the warm-up instead of ${RUNS}.`,
@@ -719,7 +818,7 @@ try {
     const elementsOf = (report: Report) =>
       report.audits["dom-size-insight"]?.details?.debugData?.totalElements ??
       null;
-    if (entry.page === SEEDED_PAGE) {
+    if (SEEDED_PAGES.includes(entry.page)) {
       const before = elementsOf(split.warmUp);
       for (const report of split.runs) {
         const after = elementsOf(report);
@@ -751,7 +850,7 @@ try {
           report,
           !entry.blockedByRobots,
           robotsUrl,
-          NOINDEX_TEMPLATES.includes(entry.page),
+          NOINDEX_TEMPLATES.includes(templateOf(entry.page)),
         );
         if (mismatch) throw new Error(`${path}: ${mismatch}`);
       }
@@ -784,7 +883,9 @@ try {
       // Lighthouse 13 reports the element count in its DOM size insight.
       entry.elements = elementsOf(report) ?? entry.elements;
 
-      const name = `${path.replace(/^\/|\/$/g, "").replace(/\W+/g, "-") || "home"}-${run === 0 ? "warm-up" : `run-${run}`}`;
+      // A measure of MEASURES adds its name, so its reports never replace
+      // those of its template's measure at the same address.
+      const name = `${path.replace(/^\/|\/$/g, "").replace(/\W+/g, "-") || "home"}${entry.page in MEASURES ? `-${entry.page}` : ""}-${run === 0 ? "warm-up" : `run-${run}`}`;
       const { json, html } = reportFiles(
         report,
         secret,

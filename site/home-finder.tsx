@@ -66,14 +66,30 @@ const TYPING_PAUSE_MS = 150;
 const withQuery = (label: string, query: string) =>
   label.split("{query}").join(query);
 
+/**
+ * Where the finder posts the chosen model instead of opening its page (issue
+ * #215): the account page saves it as an appliance. The form then posts its
+ * hidden fields and the model's id in `modelField` to `action`, with the
+ * fields the children add, such as the appliance's name.
+ */
+export type FinderSave = {
+  action: string;
+  hidden: Record<string, string>;
+  modelField: string;
+};
+
 export function HomeFinder({
   locale,
   brands,
   labels,
+  save,
+  children,
 }: {
   locale: string;
   brands: FinderBrand[];
   labels: FinderLabels;
+  save?: FinderSave;
+  children?: ReactNode;
 }) {
   const router = useRouter();
   const [ready, setReady] = useState(false);
@@ -135,8 +151,10 @@ export function HomeFinder({
   }
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
+    // Saving posts the form as it is, the model's id included.
+    if (save && model) return;
     event.preventDefault();
-    if (model) router.push(model.path);
+    if (model && !save) router.push(model.path);
   }
 
   const brandOptions = filterByName(brands, brand ? "" : brandText);
@@ -144,7 +162,25 @@ export function HomeFinder({
   const query = modelText.trim();
 
   return (
-    <form className="home-finder" onSubmit={onSubmit} data-finder>
+    <form
+      className="home-finder"
+      onSubmit={onSubmit}
+      data-finder={save ? "save" : ""}
+      method={save ? "post" : undefined}
+      action={save?.action}
+    >
+      {save && (
+        <>
+          {Object.entries(save.hidden).map(([name, value]) => (
+            <input key={name} type="hidden" name={name} value={value} />
+          ))}
+          <input
+            type="hidden"
+            name={save.modelField}
+            value={model ? String(model.id) : ""}
+          />
+        </>
+      )}
       <Combobox
         label={labels.brand}
         placeholder={labels.chooseBrand}
@@ -218,6 +254,7 @@ export function HomeFinder({
           setModelText(next?.reference ?? "");
         }}
       />
+      {children}
       <button type="submit" disabled={!model}>
         {labels.submit}
       </button>

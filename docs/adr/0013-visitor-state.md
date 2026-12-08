@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-15
 - Deciders: Owner
+- Amended: 2026-12-08, [#215](https://github.com/sekoya-solutions/sekoya-parts/issues/215): fit answers for a signed-in customer's saved appliances, and a signed-in marker set before the first paint.
 
 ## Context
 
@@ -63,7 +64,8 @@ Chosen:
 - **A promotion code the visitor applied** is kept in a second cookie, `promo_v1`, holding the code only and readable by the server alone (`HttpOnly`) ([#169](https://github.com/sekoya-solutions/sekoya-parts/issues/169)). The cart page checks it again against Payload on each visit, and every amount (discount, delivery, total) is computed on the server from the catalog and the values editors set in Payload.
 - **The checkout's answers are kept in the database,** as a draft order ([#187](https://github.com/sekoya-solutions/sekoya-parts/issues/187), owner decision, 2026-11-17): a third cookie, `checkout_v1`, readable by the server alone for 2 hours, holds only a random token naming it, so no cookie holds an address. Both checkout forms post to `/api/checkout`, like the cart's, and the order's amounts are computed again on the server when it is placed.
 - **No cookie value enters a shared cache entry.** A test checks that two visitors with different carts get the same HTML for a catalog page.
-- **Browser components on catalog pages** hold visitor-only data: the cart count, then the recently viewed products of a later step. Each one is measured by Lighthouse on its preview.
+- **Browser components on catalog pages** hold visitor-only data: the cart count, the recently viewed products, and the fit answers for a signed-in customer's saved appliances ([#215](https://github.com/sekoya-solutions/sekoya-parts/issues/215)). The answers come from `/api/fit/mine`, a read-only route that reads the session, answers `private, no-store` and takes at most 48 product ids per request; their space is reserved in the server-rendered page, so nothing shifts. Pages that already read the request, such as the cart, compute them on the server. Each component is measured by Lighthouse on its preview.
+- **A signed-in marker before the first paint** ([#215](https://github.com/sekoya-solutions/sekoya-parts/issues/215)): a few lines of the site's own script, inline in every page's head, mark the page as signed in when the `account_v1` cookie is set, before the browser draws it, so the stylesheet reserves room for the product page's fit answers only for signed-in customers. A visitor who is not signed in, or one without JavaScript, gets the page as before; the marker holds no data and sends nothing.
 
 Why:
 

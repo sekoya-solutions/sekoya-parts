@@ -11,10 +11,17 @@
 // command line wins) with its storage reset off, so local storage is kept
 // while the HTTP cache, the code cache and the connections start cold, as on
 // an unseeded run.
+//
+// For product-mine (issue #215), the profile also holds the run account's
+// two cookies, set before the first page opens and kept in the profile with
+// an expiry, so its pages are signed in as in a customer's own browser: the
+// signed-in marker and the fit answers read document.cookie, which headers
+// sent by Lighthouse would not fill. The measured page, opened last, must
+// show the answer for the account's saved appliance.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import puppeteer, { type Page } from "puppeteer-core";
+import puppeteer, { type CookieData, type Page } from "puppeteer-core";
 import { HISTORY_KEY } from "../site/history.ts";
 
 /** How many products the history holds before the measured page opens. */
@@ -23,6 +30,11 @@ export const SEEDED_PRODUCTS = 3;
 /** The related list the seeded products are read from (site/related.tsx). */
 const RELATED_LINKS = 'main ul[data-list="related"] > li > a';
 const SHOWN_LINKS = 'main [data-recently-viewed="list"] ul > li > a';
+/** The product page's answer for a saved appliance the product fits (site/saved-fit-answer.tsx). */
+const FITTING_ANSWER = 'main .saved-fit [data-saved-fit-line="fits"]';
+
+/** A cookie the profile keeps for the measured site: a name, a value, and whether scripts may read it. */
+export type ProfileCookie = { name: string; value: string; httpOnly: boolean };
 
 /** Chrome's cache folders in a profile; local storage is elsewhere. */
 const CACHE_FOLDERS = ["Cache", "Code Cache", "GPUCache", "DawnCache"];
@@ -78,6 +90,7 @@ export async function seedProfile(
   url: string,
   headers: Record<string, string>,
   chrome: string,
+  cookies: ProfileCookie[] = [],
 ): Promise<string> {
   const profile = mkdtempSync(join(tmpdir(), "lighthouse-profile-"));
   const browser = await puppeteer.launch({
@@ -86,6 +99,24 @@ export async function seedProfile(
     headless: true,
   });
   try {
+    if (cookies.length > 0) {
+      const { hostname, protocol } = new URL(url);
+      // A day: longer than the runs, and an expiry makes Chrome write the
+      // cookies to the profile, which a session cookie never is.
+      const expires = Math.floor(Date.now() / 1000) + 24 * 60 * 60;
+      await browser.setCookie(
+        ...cookies.map(
+          (cookie): CookieData => ({
+            ...cookie,
+            domain: hostname,
+            path: "/",
+            secure: protocol === "https:",
+            sameSite: "Lax",
+            expires,
+          }),
+        ),
+      );
+    }
     const page = await browser.newPage();
     await page.setExtraHTTPHeaders(headers);
     await open(page, url);
@@ -112,6 +143,15 @@ export async function seedProfile(
       throw new Error(
         `Seeding: the list shows ${shown.length} products, not the ${SEEDED_PRODUCTS} opened, newest first.`,
       );
+    if (cookies.length > 0) {
+      await page.waitForSelector(FITTING_ANSWER, { timeout: 30_000 });
+      if (
+        !(await page.$eval("html", (html) =>
+          html.hasAttribute("data-signed-in"),
+        ))
+      )
+        throw new Error("Seeding: the page is not marked signed in.");
+    }
     console.log(
       `Seeded ${new URL(url).pathname} with ${seeded.map((link) => new URL(link).pathname).join(", ")}.`,
     );

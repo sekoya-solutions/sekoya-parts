@@ -23,6 +23,10 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { getPayload } from "payload";
+import {
+  modelNamed,
+  savedAppliances,
+} from "../cms/accounts/saved-appliances.ts";
 import { CUSTOMER_COLLECTION } from "../cms/collections/customers.ts";
 import type { Locale } from "../cms/locales.ts";
 import {
@@ -52,15 +56,29 @@ import {
   accountPageOf,
   accountPagePath,
   accountPath,
+  modelPath,
   orderPath,
   perLocale,
 } from "./addresses.ts";
+import { getBrands } from "./brands.tsx";
 import { orderDate, parseOrderNumber } from "./checkout-rules.ts";
 import { type Dictionary, fill, getDictionary } from "./dictionary.ts";
+import { getTypesByBrand } from "./finder-data.ts";
+import { finderBrands, finderLabels } from "./finder-props.ts";
 import { SiteFrame } from "./frame.tsx";
+import { HomeFinder } from "./home-finder.tsx";
 import { PlacedOrder } from "./order-summary.tsx";
 import { formatPrice } from "./product.tsx";
 import { addressLines, MAX_ADDRESSES } from "./saved-addresses.ts";
+import {
+  APPLIANCE_LABEL_FIELD,
+  APPLIANCE_LABEL_MAX,
+  APPLIANCE_MODEL_FIELD,
+  applianceName,
+  MAX_APPLIANCES,
+  parseModelId,
+  type SavedAppliance,
+} from "./saved-appliances.ts";
 import { type StoredAddress, storedAddresses } from "./stored-addresses.ts";
 
 const TITLES: Record<AccountPage, keyof Dictionary> = {
@@ -123,9 +141,32 @@ async function orderView(number: string) {
   return { ...order, totals: order.totals, placedAt: order.placedAt };
 }
 
-/** A refusal's message; the sign-out's confirmation is shown on its own. */
-function noticeText(dictionary: Dictionary, notice: AccountNotice): string {
+/**
+ * A refusal's message; the sign-out's confirmation is shown on its own. A
+ * saved appliance's notice names its model, "" when the address names none.
+ */
+function noticeText(
+  dictionary: Dictionary,
+  notice: AccountNotice,
+  model: string,
+): string {
   switch (notice) {
+    case "appliance-added":
+      return fill(dictionary.applianceAdded, { model });
+    case "appliance-renamed":
+      return dictionary.applianceRenamed;
+    case "appliance-removed":
+      return dictionary.applianceRemoved;
+    case "appliance-already":
+      return fill(dictionary.applianceAlready, { model });
+    case "appliance-full":
+      return fill(dictionary.appliancesFull, { max: MAX_APPLIANCES });
+    case "appliance-invalid":
+      return dictionary.applianceInvalid;
+    case "appliance-missing":
+      return dictionary.applianceMissing;
+    case "appliance-sign-in":
+      return fill(dictionary.applianceSignIn, { model });
     case "wrong":
       return dictionary.accountWrong;
     case "locked":
@@ -165,23 +206,62 @@ function noticeText(dictionary: Dictionary, notice: AccountNotice): string {
   }
 }
 
+/** The appliance model an account page's address names (issue #215). */
+type NoticeModel = { id: number; name: string; path: string };
+
+/** The model the address names with ?model=, if it exists, in a language. */
+async function noticeModel(
+  query: Record<string, string | string[] | undefined>,
+  locale: Locale,
+): Promise<NoticeModel | null> {
+  const id = parseModelId(query[APPLIANCE_MODEL_FIELD]);
+  if (id === null) return null;
+  const model = await modelNamed(await pool(), id);
+  return model
+    ? {
+        id,
+        name: `${model.brand} ${model.reference}`,
+        path: modelPath(locale, model),
+      }
+    : null;
+}
+
 function Notice({
   notice,
+  model,
   dictionary,
 }: {
   notice: AccountNotice | null;
+  model?: NoticeModel | null;
   dictionary: Dictionary;
 }) {
   if (!notice) return null;
+  // A saved appliance's notice links back to the model's page.
+  const back = model && notice.startsWith("appliance-") ? model : null;
   return (
     <p
       role={DONE_NOTICES.includes(notice) ? "status" : "alert"}
       data-account-notice={notice}
       className="mt-4 font-bold"
     >
-      {noticeText(dictionary, notice)}
+      {noticeText(dictionary, notice, model?.name ?? "")}
+      {back && (
+        <>
+          {" "}
+          <a href={back.path} data-notice-model={back.id}>
+            {fill(dictionary.applianceBackToModel, { model: back.name })}
+          </a>
+        </>
+      )}
     </p>
   );
+}
+
+/** The model to save once signed in, which the sign-in and sign-up forms carry. */
+function PendingModel({ model }: { model: NoticeModel | null }) {
+  return model ? (
+    <input type="hidden" name={APPLIANCE_MODEL_FIELD} value={model.id} />
+  ) : null;
 }
 
 function Hidden({ locale, intent }: { locale: Locale; intent: string }) {
@@ -457,6 +537,170 @@ function Addresses({
   );
 }
 
+function ApplianceCard({
+  appliance,
+  locale,
+  dictionary,
+}: {
+  appliance: SavedAppliance;
+  locale: Locale;
+  dictionary: Dictionary;
+}) {
+  const named = applianceName(appliance);
+  const fieldId = `appliance-label-${appliance.id}`;
+  return (
+    <li data-appliance={appliance.id} className="address-card">
+      <p className="font-bold" data-appliance-name>
+        {named}
+      </p>
+      <p>
+        <a href={modelPath(locale, appliance)}>
+          {appliance.brand} {appliance.reference}
+        </a>
+      </p>
+      <form
+        method="post"
+        action={ACCOUNT_ROUTE}
+        className="appliance-rename mt-2"
+        data-account-form="appliance-rename"
+      >
+        <Hidden locale={locale} intent="appliance-rename" />
+        <input type="hidden" name="id" value={appliance.id} />
+        <p>
+          <label htmlFor={fieldId} className="block font-semibold">
+            {dictionary.applianceLabel}
+          </label>
+          <input
+            id={fieldId}
+            name={APPLIANCE_LABEL_FIELD}
+            type="text"
+            defaultValue={appliance.label}
+            maxLength={APPLIANCE_LABEL_MAX}
+            autoComplete="off"
+          />
+        </p>
+        <button type="submit" className="address-action">
+          {dictionary.applianceRename}
+          <span className="sr-only">: {named}</span>
+        </button>
+      </form>
+      <form method="post" action={ACCOUNT_ROUTE}>
+        <Hidden locale={locale} intent="appliance-remove" />
+        <input type="hidden" name="id" value={appliance.id} />
+        <button type="submit" className="address-action">
+          {dictionary.applianceRemove}
+          <span className="sr-only">: {named}</span>
+        </button>
+      </form>
+    </li>
+  );
+}
+
+/**
+ * The saved appliances (issue #215): each with its name, its model's page,
+ * a rename field and a remove button, as forms that work without
+ * JavaScript; then the part finder, which saves the model it finds.
+ */
+async function Appliances({
+  appliances,
+  locale,
+  dictionary,
+}: {
+  appliances: SavedAppliance[];
+  locale: Locale;
+  dictionary: Dictionary;
+}) {
+  const full = appliances.length >= MAX_APPLIANCES;
+  return (
+    <section aria-labelledby="appliances-title" className="mt-10">
+      <h2 id="appliances-title" className="text-2xl font-bold">
+        {dictionary.appliancesTitle}
+      </h2>
+      <p className="mt-2 text-slate">
+        {fill(dictionary.appliancesCount, {
+          count: appliances.length,
+          max: MAX_APPLIANCES,
+        })}{" "}
+        {dictionary.appliancesHint}
+      </p>
+      {appliances.length === 0 ? (
+        <p className="mt-4" data-appliances="none">
+          {dictionary.appliancesNone}
+        </p>
+      ) : (
+        <ul className="address-list mt-4" data-list="appliances">
+          {appliances.map((appliance) => (
+            <ApplianceCard
+              key={appliance.id}
+              appliance={appliance}
+              locale={locale}
+              dictionary={dictionary}
+            />
+          ))}
+        </ul>
+      )}
+      {full ? (
+        <p className="mt-4" data-appliances="full">
+          {fill(dictionary.appliancesFull, { max: MAX_APPLIANCES })}
+        </p>
+      ) : (
+        <ApplianceFinder locale={locale} dictionary={dictionary} />
+      )}
+    </section>
+  );
+}
+
+/** The part finder in its saving mode, under its own heading. */
+async function ApplianceFinder({
+  locale,
+  dictionary,
+}: {
+  locale: Locale;
+  dictionary: Dictionary;
+}) {
+  const [brands, typesByBrand] = await Promise.all([
+    getBrands(),
+    getTypesByBrand(),
+  ]);
+  return (
+    <div className="mt-6" data-account-form="appliance-add">
+      <h3 className="text-lg font-bold">{dictionary.applianceAddTitle}</h3>
+      <HomeFinder
+        locale={locale}
+        brands={finderBrands(
+          brands,
+          typesByBrand,
+          dictionary,
+          new Intl.Collator(locale),
+        )}
+        labels={finderLabels(dictionary, dictionary.applianceAddButton)}
+        save={{
+          action: ACCOUNT_ROUTE,
+          hidden: { lang: locale, intent: "appliance-add" },
+          modelField: APPLIANCE_MODEL_FIELD,
+        }}
+      >
+        <div className="home-finder-field">
+          <label htmlFor="appliance-new-label">
+            {dictionary.applianceLabel}
+          </label>
+          <input
+            id="appliance-new-label"
+            name={APPLIANCE_LABEL_FIELD}
+            type="text"
+            maxLength={APPLIANCE_LABEL_MAX}
+            autoComplete="off"
+            aria-describedby="appliance-new-label-hint"
+          />
+          <span id="appliance-new-label-hint" className="account-hint">
+            {dictionary.applianceLabelHint}
+          </span>
+        </div>
+      </HomeFinder>
+    </div>
+  );
+}
+
 function PasswordChange({
   locale,
   dictionary,
@@ -622,7 +866,10 @@ async function AccountHome({
   locale: Locale;
   dictionary: Dictionary;
 }) {
-  const addresses = await storedAddresses(customer.id);
+  const [addresses, appliances] = await Promise.all([
+    storedAddresses(customer.id),
+    pool().then((db) => savedAppliances(db, customer.id)),
+  ]);
   return (
     <div data-account="signed-in">
       <section aria-labelledby="profile-title" className="mt-6">
@@ -635,6 +882,11 @@ async function AccountHome({
         <SignOutForm locale={locale} dictionary={dictionary} />
       </section>
       <Orders customer={customer} locale={locale} dictionary={dictionary} />
+      <Appliances
+        appliances={appliances}
+        locale={locale}
+        dictionary={dictionary}
+      />
       <Addresses
         addresses={addresses}
         editing={editing}
@@ -650,9 +902,12 @@ async function AccountHome({
 function SignInForm({
   locale,
   dictionary,
+  pending = null,
 }: {
   locale: Locale;
   dictionary: Dictionary;
+  /** The model to save once signed in (issue #215). */
+  pending?: NoticeModel | null;
 }) {
   return (
     <div data-account="signed-out">
@@ -664,6 +919,7 @@ function SignInForm({
         data-account-form="sign-in"
       >
         <Hidden locale={locale} intent="sign-in" />
+        <PendingModel model={pending} />
         <UsernameField dictionary={dictionary} />
         <PasswordField
           id="account-password"
@@ -680,7 +936,11 @@ function SignInForm({
       </p>
       <p className="mt-4">
         {dictionary.signUpPrompt}{" "}
-        <a href={accountPagePath(locale, "sign-up")}>{dictionary.signUpLink}</a>
+        <a
+          href={`${accountPagePath(locale, "sign-up")}${pending ? `?${APPLIANCE_MODEL_FIELD}=${pending.id}` : ""}`}
+        >
+          {dictionary.signUpLink}
+        </a>
       </p>
     </div>
   );
@@ -689,9 +949,12 @@ function SignInForm({
 function SignUpForm({
   locale,
   dictionary,
+  pending,
 }: {
   locale: Locale;
   dictionary: Dictionary;
+  /** The model to save once signed up (issue #215). */
+  pending: NoticeModel | null;
 }) {
   return (
     <>
@@ -702,6 +965,7 @@ function SignUpForm({
         data-account-form="sign-up"
       >
         <Hidden locale={locale} intent="sign-up" />
+        <PendingModel model={pending} />
         <UsernameField dictionary={dictionary} hint />
         <PasswordField
           id="account-password"
@@ -751,12 +1015,19 @@ async function AccountContents({
   const raw = query[ACCOUNT_NOTICE_PARAM];
   const notice = isAccountNotice(raw) ? raw : null;
   const edit = query[ADDRESS_EDIT_PARAM];
-  const customer = await signedInCustomer(new Headers(requestHeaders));
+  const [customer, model] = await Promise.all([
+    signedInCustomer(new Headers(requestHeaders)),
+    noticeModel(query, locale),
+  ]);
 
   if (page === "account")
     return (
       <>
-        <Notice notice={notice} dictionary={dictionary} />
+        <Notice
+          notice={notice ?? (model && !customer ? "appliance-sign-in" : null)}
+          model={model}
+          dictionary={dictionary}
+        />
         {customer ? (
           <AccountHome
             customer={customer}
@@ -765,7 +1036,7 @@ async function AccountContents({
             dictionary={dictionary}
           />
         ) : (
-          <SignInForm locale={locale} dictionary={dictionary} />
+          <SignInForm locale={locale} dictionary={dictionary} pending={model} />
         )}
       </>
     );
@@ -784,13 +1055,23 @@ async function AccountContents({
           </p>
         ) : (
           <>
-            <Notice notice={notice} dictionary={dictionary} />
-            <SignUpForm locale={locale} dictionary={dictionary} />
+            <Notice
+              notice={notice ?? (model ? "appliance-sign-in" : null)}
+              model={model}
+              dictionary={dictionary}
+            />
+            <SignUpForm
+              locale={locale}
+              dictionary={dictionary}
+              pending={model}
+            />
           </>
         )}
         <p className="mt-4">
           {dictionary.signInPrompt}{" "}
-          <a href={accountPagePath(locale, "account")}>
+          <a
+            href={`${accountPagePath(locale, "account")}${model ? `?${APPLIANCE_MODEL_FIELD}=${model.id}` : ""}`}
+          >
             {dictionary.signInLink}
           </a>
         </p>

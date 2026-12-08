@@ -7,7 +7,8 @@
 //   search index (site/model-search.ts), exact matches first. Not cached:
 //   each prefix is different, and storing them would fill the Runtime Cache
 //   with entries rarely read again, as for the search page.
-// Each model comes with its page's address in the page's language.
+// Each model comes with its id, which the account page saves (issue #215),
+// and its page's address in the page's language.
 import config from "@payload-config";
 import type { PostgresAdapter } from "@payloadcms/db-postgres";
 import type { NextRequest } from "next/server";
@@ -45,7 +46,8 @@ export async function GET(request: NextRequest): Promise<Response> {
     return json({ error: "invalid" }, 400);
   const brand = (await getBrands()).find((b) => b.slug === slug);
   if (!brand) return json({ error: "invalid" }, 400);
-  const at = (reference: string) => ({
+  const at = ({ id, reference }: { id: number; reference: string }) => ({
+    id,
     reference,
     path: modelPath(lang, { brandSlug: brand.slug, reference }),
   });
@@ -67,6 +69,6 @@ export async function GET(request: NextRequest): Promise<Response> {
   });
   return json({
     popular: false,
-    models: matches.map((model) => at(model.reference)),
+    models: matches.map(at),
   });
 }

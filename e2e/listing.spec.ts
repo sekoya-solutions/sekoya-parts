@@ -16,7 +16,7 @@ const DE = `/de/${slugify(first.names.de)}`;
 const prices = (page: Page) =>
   page
     .getByRole("main")
-    .locator("ul.product-list > li > span")
+    .locator("ul.product-list > li > .card-price > span:not([data-fit-mark])")
     .evaluateAll((spans) =>
       spans.map((span) => Number((span.textContent ?? "").replace(/\D/g, ""))),
     );

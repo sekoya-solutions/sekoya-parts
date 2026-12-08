@@ -11,7 +11,21 @@ import {
   isTemplate,
   TEMPLATE_ATTRIBUTE,
   TEMPLATES,
+  type Template,
 } from "../site/templates.ts";
+
+/**
+ * Measures named otherwise than the template they measure: a page measured a
+ * second time, in another state. product-mine (issue #215, owner decision
+ * of 2026-12-08) is the product page signed in, with the run account's
+ * saved appliance, while product measures it signed out.
+ */
+export const MEASURES: Readonly<Record<string, Template>> = {
+  "product-mine": "product",
+};
+
+/** The template a measure's page must be: its own name, or MEASURES's. */
+export const templateOf = (page: string): string => MEASURES[page] ?? page;
 
 /**
  * The bypass header every run sends: it reaches a protected preview, and on
@@ -348,8 +362,9 @@ export function splitWarmUp<
 }
 
 /**
- * One measuring argument, <page>=<address>: the page's template names its
- * check (issue #96), and the address is what scripts/lighthouse.ts measures.
+ * One measuring argument, <page>=<address>: the page's template, or a
+ * measure of MEASURES, names its check (issue #96), and the address is what
+ * scripts/lighthouse.ts measures.
  */
 export function pageArgument(argument: string) {
   const match = /^([a-z-]+)=(.+)$/.exec(argument);
@@ -358,11 +373,11 @@ export function pageArgument(argument: string) {
       `${argument}: expected <page>=<address>, such as home=/fr.`,
     );
   const page = match[1] as string;
-  // The page names the template its address must lead to, which is checked
-  // on the measured HTML (mainTemplate).
-  if (!isTemplate(page))
+  // The page names the template its address must lead to (templateOf),
+  // which is checked on the measured HTML (mainTemplate).
+  if (!isTemplate(page) && !(page in MEASURES))
     throw new Error(
-      `${argument}: ${page} is not a page template (${TEMPLATES.join(", ")}).`,
+      `${argument}: ${page} is not a page template (${TEMPLATES.join(", ")}) or a measure (${Object.keys(MEASURES).join(", ")}).`,
     );
   return { page, address: match[2] as string };
 }
